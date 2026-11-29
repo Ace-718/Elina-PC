@@ -106,6 +106,13 @@ app.post('/api/theme', (req, res) => {
   return res.json({ theme: activeTheme });
 });
 
+app.get(
+  ['/apple-touch-icon.png', '/apple-touch-icon-precomposed.png', '/pwa-192x192.png', '/icon-192.jpg', '/icon-512.jpg'],
+  (_req, res) => {
+    res.sendFile(path.join(__dirname, 'app-icon.jpg'));
+  }
+);
+
 app.use(express.static(__dirname, { dotfiles: 'ignore' }));
 
 app.use((req, res) => {
