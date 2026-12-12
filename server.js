@@ -14,7 +14,6 @@ const ALLOWED_THEMES = new Set([
   'emerald_gold',
   'starlit_snowfall',
   'gift_kitten',
-  'cozy_window',
 ]);
 
 function sanitizeThemeId(raw) {
