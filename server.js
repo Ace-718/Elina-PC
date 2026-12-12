@@ -10,9 +10,9 @@ const THEME_FILE = path.join(__dirname, '.app-theme.json');
 const MAX_ACTIVITY_ENTRIES = 200;
 const ALLOWED_THEMES = new Set([
   'original',
-  'classic_christmas',
-  'candy_cane_cafe',
-  'midnight_snowfall',
+  'city_xmas',
+  'emerald_gold',
+  'starlit_snowfall',
 ]);
 
 function sanitizeThemeId(raw) {
