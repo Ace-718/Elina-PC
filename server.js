@@ -13,6 +13,8 @@ const ALLOWED_THEMES = new Set([
   'city_xmas',
   'emerald_gold',
   'starlit_snowfall',
+  'gift_kitten',
+  'cozy_window',
 ]);
 
 function sanitizeThemeId(raw) {
@@ -113,6 +115,7 @@ app.get(
   }
 );
 
+app.use(express.static(path.join(__dirname, 'public'), { dotfiles: 'ignore' }));
 app.use(express.static(__dirname, { dotfiles: 'ignore' }));
 
 app.use((req, res) => {
