@@ -887,8 +887,9 @@ function __ElinaCityXmasBg(){let e=[{left:`7%`,top:`8%`,delay:`0s`,size:`3px`},{
         position: relative;
         width: 100%;
         height: 38px;
+        flex-shrink: 0;
         overflow: hidden;
-        contain: layout style paint;
+        contain: strict;
         pointer-events: none !important;
         user-select: none;
         -webkit-user-select: none;
@@ -953,14 +954,14 @@ function __ElinaCityXmasBg(){let e=[{left:`7%`,top:`8%`,delay:`0s`,size:`3px`},{
         animation: elina-tabby-tail 1.4s ease-in-out infinite;
       }
 
-      /* ===== Warm Gold/Amber String Lights (Gift Kitten only) ===== */
+      /* ===== Warm Gold/Amber String Lights (Gift Kitten only, GPU-lightweight) ===== */
       [data-elina-part="warm-header-lights"] {
         position: absolute;
         left: 0;
         right: 0;
         bottom: -5px;
         height: 14px;
-        pointer-events: none;
+        pointer-events: none !important;
         z-index: 40;
         overflow: visible;
       }
@@ -970,23 +971,25 @@ function __ElinaCityXmasBg(){let e=[{left:`7%`,top:`8%`,delay:`0s`,size:`3px`},{
         left: 8px;
         right: 8px;
         height: 14px;
-        pointer-events: none;
+        pointer-events: none !important;
         z-index: 6;
         overflow: visible;
       }
       [data-elina-part="warm-edge-lights"] {
         position: fixed;
         inset: 0;
-        pointer-events: none;
+        pointer-events: none !important;
         z-index: 25;
         overflow: hidden;
+        contain: strict;
+        transform: translate3d(0, 0, 0);
       }
       .wl-rail {
         position: fixed;
         top: 0;
         bottom: 0;
         width: 14px;
-        pointer-events: none;
+        pointer-events: none !important;
       }
       .wl-rail-l { left: 1px; }
       .wl-rail-r { right: 1px; }
@@ -1007,6 +1010,7 @@ function __ElinaCityXmasBg(){let e=[{left:`7%`,top:`8%`,delay:`0s`,size:`3px`},{
         width: 100%;
         height: 100%;
         display: block;
+        pointer-events: none !important;
       }
       .wl-bulb {
         position: absolute;
@@ -1016,15 +1020,18 @@ function __ElinaCityXmasBg(){let e=[{left:`7%`,top:`8%`,delay:`0s`,size:`3px`},{
         border-radius: 999px;
         background: radial-gradient(circle at 38% 35%, #fffbeb 0%, #fde68a 38%, #f59e0b 75%, #b45309 100%);
         border: 0.5px solid rgba(255, 251, 235, 0.72);
-        box-shadow: 0 0 6px rgba(251, 191, 36, 0.95), 0 0 13px rgba(245, 158, 11, 0.65);
-        animation: wl-twinkle 1.8s ease-in-out infinite;
+        box-shadow: 0 0 6px rgba(251, 191, 36, 0.9), 0 0 12px rgba(245, 158, 11, 0.55);
+        animation: wl-twinkle 1.9s ease-in-out infinite;
         will-change: opacity, transform;
+        backface-visibility: hidden;
+        -webkit-backface-visibility: hidden;
+        pointer-events: none !important;
       }
       .wl-bulb-sm {
         width: 6px;
         height: 6px;
         margin-left: -3px;
-        box-shadow: 0 0 5px rgba(251, 191, 36, 0.92), 0 0 10px rgba(245, 158, 11, 0.55);
+        box-shadow: 0 0 5px rgba(251, 191, 36, 0.85), 0 0 9px rgba(245, 158, 11, 0.45);
       }
       .wl-rail .wl-bulb {
         margin-left: 0;
@@ -1033,18 +1040,16 @@ function __ElinaCityXmasBg(){let e=[{left:`7%`,top:`8%`,delay:`0s`,size:`3px`},{
       }
       @keyframes wl-twinkle {
         0%, 100% {
-          opacity: 0.7;
-          transform: scale(0.92);
-          box-shadow: 0 0 4px rgba(251, 191, 36, 0.75), 0 0 9px rgba(245, 158, 11, 0.45);
+          opacity: 0.65;
+          transform: translate3d(0, 0, 0) scale(0.92);
         }
         45%, 60% {
           opacity: 1;
-          transform: scale(1.14);
-          box-shadow: 0 0 8px rgba(254, 240, 138, 1), 0 0 16px rgba(245, 158, 11, 0.85);
+          transform: translate3d(0, 0, 0) scale(1.12);
         }
       }
 
-      /* ===== Gift Kitten (Lantern Gift) — Bright Photo + Frosted Glass ===== */
+      /* ===== Gift Kitten (Lantern Gift) — Android 60fps Optimized ===== */
       html[data-elina-theme="gift_kitten"] {
         background-color: #1a0c09;
       }
@@ -1062,6 +1067,8 @@ function __ElinaCityXmasBg(){let e=[{left:`7%`,top:`8%`,delay:`0s`,size:`3px`},{
         pointer-events: none;
         user-select: none;
         overflow: hidden;
+        contain: strict;
+        transform: translate3d(0, 0, 0);
       }
       .gk-photo {
         position: fixed;
@@ -1073,9 +1080,11 @@ function __ElinaCityXmasBg(){let e=[{left:`7%`,top:`8%`,delay:`0s`,size:`3px`},{
         background-size: cover;
         background-position: center;
         background-repeat: no-repeat;
-        background-attachment: fixed;
-        opacity: 1;
-        filter: saturate(1.05) contrast(1.02);
+        transform: translate3d(0, 0, 0);
+        will-change: transform;
+        backface-visibility: hidden;
+        -webkit-backface-visibility: hidden;
+        contain: strict;
       }
       .gk-vignette {
         position: absolute;
@@ -1094,42 +1103,45 @@ function __ElinaCityXmasBg(){let e=[{left:`7%`,top:`8%`,delay:`0s`,size:`3px`},{
         border-radius: 999px;
         background: radial-gradient(circle, rgba(251, 191, 36, 0.22) 0%, rgba(217, 119, 6, 0.07) 46%, transparent 72%);
         animation: gk-lantern-pulse 5.5s ease-in-out infinite;
-        will-change: opacity, transform;
+        will-change: opacity;
         transform: translate3d(0, 0, 0);
+        backface-visibility: hidden;
       }
       .gk-bokeh {
         position: absolute;
         border-radius: 999px;
-        background: radial-gradient(circle, rgba(253, 224, 138, 0.24) 0%, rgba(245, 158, 11, 0.06) 52%, transparent 74%);
+        background: radial-gradient(circle, rgba(253, 224, 138, 0.22) 0%, rgba(245, 158, 11, 0.05) 52%, transparent 74%);
         animation: gk-bokeh-float 9s ease-in-out infinite;
         will-change: opacity, transform;
+        backface-visibility: hidden;
       }
       @keyframes gk-lantern-pulse {
-        0%, 100% { opacity: 0.65; transform: translate3d(0, 0, 0) scale(0.96); }
-        50% { opacity: 1; transform: translate3d(0, -2px, 0) scale(1.05); }
+        0%, 100% { opacity: 0.65; }
+        50% { opacity: 1; }
       }
       @keyframes gk-bokeh-float {
-        0%, 100% { opacity: 0.22; transform: translate3d(0, 0, 0) scale(0.94); }
-        50% { opacity: 0.62; transform: translate3d(0, -8px, 0) scale(1.06); }
+        0%, 100% { opacity: 0.22; transform: translate3d(0, 0, 0); }
+        50% { opacity: 0.58; transform: translate3d(0, -6px, 0); }
       }
       div.min-h-screen[data-elina-theme="gift_kitten"] [data-elina-part="header"],
       div.min-h-screen[data-elina-theme="gift_kitten"] [data-elina-part="footer"] {
-        background-color: rgba(20, 12, 10, 0.44) !important;
+        background-color: rgba(20, 13, 10, 0.72) !important;
         border-color: rgba(251, 191, 36, 0.36) !important;
-        backdrop-filter: blur(10px) saturate(125%) !important;
-        -webkit-backdrop-filter: blur(10px) saturate(125%) !important;
-        box-shadow: 0 1px 0 rgba(254, 243, 199, 0.1) inset, 0 8px 24px -18px rgba(0, 0, 0, 0.7) !important;
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+        box-shadow: 0 1px 0 rgba(254, 243, 199, 0.1) inset, 0 6px 18px -12px rgba(0, 0, 0, 0.75) !important;
+        contain: layout style;
       }
       div.min-h-screen[data-elina-theme="gift_kitten"] [data-elina-part="shift-card"] {
-        background: rgba(18, 12, 10, 0.36) !important;
+        background: rgba(20, 13, 10, 0.56) !important;
         border-color: rgba(251, 191, 36, 0.36) !important;
-        backdrop-filter: blur(8px) saturate(120%) !important;
-        -webkit-backdrop-filter: blur(8px) saturate(120%) !important;
-        box-shadow: 0 1px 0 rgba(254, 243, 199, 0.12) inset, 0 12px 26px -18px rgba(0, 0, 0, 0.72) !important;
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+        box-shadow: 0 1px 0 rgba(254, 243, 199, 0.12) inset, 0 8px 20px -14px rgba(0, 0, 0, 0.75) !important;
       }
       div.min-h-screen[data-elina-theme="gift_kitten"] [data-elina-part="shift-track"],
       div.min-h-screen[data-elina-theme="gift_kitten"] [data-elina-part="shift-reset"] {
-        background-color: rgba(14, 9, 8, 0.44) !important;
+        background-color: rgba(16, 10, 8, 0.58) !important;
         border-color: rgba(251, 191, 36, 0.28) !important;
         color: #fffbeb !important;
         text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
@@ -1139,16 +1151,16 @@ function __ElinaCityXmasBg(){let e=[{left:`7%`,top:`8%`,delay:`0s`,size:`3px`},{
         color: #1f1003 !important;
         border-color: #fef3c7 !important;
         text-shadow: none !important;
-        box-shadow: 0 4px 14px -6px rgba(245, 158, 11, 0.75) !important;
+        box-shadow: 0 4px 12px -6px rgba(245, 158, 11, 0.75) !important;
       }
       div.min-h-screen[data-elina-theme="gift_kitten"] main [data-elina-part="cat-card"] {
         position: relative !important;
-        background: rgba(18, 12, 10, 0.35) !important;
+        background: rgba(20, 13, 10, 0.54) !important;
         border-color: rgba(251, 191, 36, 0.38) !important;
-        box-shadow: 0 1px 0 rgba(254, 243, 199, 0.12) inset, 0 12px 28px -18px rgba(0, 0, 0, 0.7) !important;
-        backdrop-filter: blur(8px) saturate(120%) !important;
-        -webkit-backdrop-filter: blur(8px) saturate(120%) !important;
-        transition: border-color 0.16s ease, box-shadow 0.16s ease !important;
+        box-shadow: 0 1px 0 rgba(254, 243, 199, 0.12) inset, 0 8px 20px -14px rgba(0, 0, 0, 0.72) !important;
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+        transition: border-color 0.14s ease !important;
         transform: translate3d(0, 0, 0);
         contain: layout style;
       }
@@ -1158,8 +1170,9 @@ function __ElinaCityXmasBg(){let e=[{left:`7%`,top:`8%`,delay:`0s`,size:`3px`},{
       div.min-h-screen[data-elina-theme="gift_kitten"] main [data-elina-part="cat-header"] {
         position: relative;
         z-index: 2;
-        background: rgba(18, 12, 10, 0.14) !important;
+        background: rgba(20, 13, 10, 0.22) !important;
         padding-top: 15px !important;
+        transition: background-color 0.14s ease !important;
       }
       div.min-h-screen[data-elina-theme="gift_kitten"] main [data-elina-part="cat-header"].active-press:active {
         transform: none !important;
@@ -1167,45 +1180,52 @@ function __ElinaCityXmasBg(){let e=[{left:`7%`,top:`8%`,delay:`0s`,size:`3px`},{
       div.min-h-screen[data-elina-theme="gift_kitten"] main [data-elina-part="cat-card"] h2,
       div.min-h-screen[data-elina-theme="gift_kitten"] main [data-elina-part="cat-card"] h3 {
         color: #ffffff !important;
-        text-shadow: 0 1px 4px rgba(0, 0, 0, 0.92), 0 0 10px rgba(0, 0, 0, 0.6) !important;
+        text-shadow: 0 1px 4px rgba(0, 0, 0, 0.92), 0 0 8px rgba(0, 0, 0, 0.55) !important;
       }
       div.min-h-screen[data-elina-theme="gift_kitten"] main [data-elina-part="cat-badge"].w-10 {
-        background: rgba(153, 27, 27, 0.38) !important;
+        background: rgba(153, 27, 27, 0.44) !important;
         border-color: rgba(251, 191, 36, 0.44) !important;
       }
       div.min-h-screen[data-elina-theme="gift_kitten"] main [data-elina-part="cat-chevron"].w-8 {
-        background: rgba(18, 12, 10, 0.42) !important;
+        background: rgba(20, 13, 10, 0.56) !important;
         border-color: rgba(251, 191, 36, 0.34) !important;
         color: #fde68a !important;
       }
       div.min-h-screen[data-elina-theme="gift_kitten"] main [data-elina-part="cat-body"] {
-        background: rgba(14, 9, 8, 0.26) !important;
+        position: relative;
+        z-index: 2;
+        background: rgba(14, 9, 7, 0.36) !important;
         border-top-color: rgba(251, 191, 36, 0.26) !important;
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+        animation: cx-body-fade 0.12s ease-out both !important;
+        transform: translate3d(0, 0, 0);
       }
       div.min-h-screen[data-elina-theme="gift_kitten"] main [data-elina-part="item-card"] {
-        background: rgba(18, 12, 10, 0.38) !important;
+        background: rgba(20, 13, 10, 0.58) !important;
         border-color: rgba(251, 191, 36, 0.28) !important;
-        backdrop-filter: blur(6px) !important;
-        -webkit-backdrop-filter: blur(6px) !important;
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+        transition: border-color 0.12s ease !important;
       }
       div.min-h-screen[data-elina-theme="gift_kitten"] main [data-elina-part="item-card"][data-elina-active="1"] {
-        background: rgba(140, 24, 24, 0.34) !important;
-        border-color: rgba(253, 224, 71, 0.72) !important;
-        box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.28), 0 8px 18px rgba(0, 0, 0, 0.42) !important;
+        background: rgba(115, 22, 20, 0.56) !important;
+        border-color: rgba(253, 224, 71, 0.75) !important;
+        box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.28), 0 6px 14px rgba(0, 0, 0, 0.45) !important;
       }
       div.min-h-screen[data-elina-theme="gift_kitten"] main [data-elina-part="item-count"] {
         color: #fef08a !important;
         text-shadow: 0 1px 4px rgba(0, 0, 0, 0.95) !important;
       }
       div.min-h-screen[data-elina-theme="gift_kitten"] main [data-elina-part="cat-card"] [data-elina-part="cat-body"] [data-elina-part="item-card"] button:disabled {
-        background: rgba(18, 12, 10, 0.46) !important;
+        background: rgba(20, 13, 10, 0.6) !important;
         color: rgba(255, 255, 255, 0.55) !important;
         border-color: rgba(251, 191, 36, 0.2) !important;
       }
       div.min-h-screen[data-elina-theme="gift_kitten"] main [data-elina-part="cat-card"] [data-elina-part="cat-body"] [data-elina-part="item-card"] button:not(.bg-gradient-to-r):not(:disabled) {
-        background: rgba(24, 15, 12, 0.62) !important;
+        background: rgba(26, 16, 12, 0.74) !important;
         color: #ffffff !important;
-        border-color: rgba(251, 191, 36, 0.36) !important;
+        border-color: rgba(251, 191, 36, 0.38) !important;
       }
       div.min-h-screen[data-elina-theme="gift_kitten"] main [data-elina-part="cat-card"] [data-elina-part="cat-body"] [data-elina-part="item-card"] [data-elina-part="item-plus"].bg-gradient-to-r {
         background: linear-gradient(180deg, #fcd34d, #d97706) !important;
@@ -1217,9 +1237,8 @@ function __ElinaCityXmasBg(){let e=[{left:`7%`,top:`8%`,delay:`0s`,size:`3px`},{
         border-color: rgba(253, 224, 71, 0.62) !important;
         color: #fffbeb !important;
         text-shadow: 0 1px 2px rgba(0, 0, 0, 0.75);
-        box-shadow: 0 1px 0 rgba(255, 255, 255, 0.2) inset, 0 10px 24px -14px rgba(0, 0, 0, 0.85) !important;
+        box-shadow: 0 1px 0 rgba(255, 255, 255, 0.2) inset, 0 8px 20px -12px rgba(0, 0, 0, 0.85) !important;
       }
-
     </style>
   <script src="/_aistudio-iframe.js?v=29045eb3"></script><link rel="preconnect" href="https://fonts.googleapis.com" /><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin /><link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" /><style id="elina-design">
 /* ==========================================================================
