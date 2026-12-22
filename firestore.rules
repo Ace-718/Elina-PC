@@ -1,0 +1,1075 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Shared primitive helpers
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidLeaderboardId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id != '.' && id != '..' && id.matches('^[a-zA-Z0-9_\\- ]+$');
+    }
+
+    function hasNoIsoOrMarkup(val) {
+      return val is string &&
+        !val.matches('.*[<>{}\\[\\]].*') &&
+        !val.matches('.*20[0-9]{2}-[0-9]{2}-[0-9]{2}T.*');
+    }
+
+    function isValidAvatarPhoto(val) {
+      return val is string &&
+        val.size() <= 32768 &&
+        (val == '' || val.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$'));
+    }
+
+    function isTrustedAdminDevice(devId) {
+      let secPath = /databases/$(database)/documents/system/master_security;
+      return devId is string && devId.size() >= 6 && devId.size() <= 128 && (
+        !exists(secPath) ||
+        !('trusted_admin_devices' in get(secPath).data) ||
+        !(get(secPath).data.trusted_admin_devices is list) ||
+        get(secPath).data.trusted_admin_devices.size() == 0 ||
+        get(secPath).data.trusted_admin_devices[0].device_id == devId ||
+        (get(secPath).data.trusted_admin_devices.size() > 1 && get(secPath).data.trusted_admin_devices[1].device_id == devId) ||
+        (get(secPath).data.trusted_admin_devices.size() > 2 && get(secPath).data.trusted_admin_devices[2].device_id == devId)
+      );
+    }
+
+    function isValidAdminEditorId(devId) {
+      return devId is string && devId.size() >= 6 && devId.size() <= 128 &&
+        devId.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    // Connection health-check document
+    match /test/{docId} {
+      allow get: if docId == 'connection';
+      allow list, write: if false;
+    }
+
+    // System configuration & Master Security
+    function isValidAuthConfig(data) {
+      return data.keys().hasAll(['sessionVersion']) &&
+        data.keys().hasOnly(['sessionVersion', 'updatedAt', 'resetBy', 'adminSessionVersion', 'adminUpdatedAt', 'adminResetBy']) &&
+        data.sessionVersion is number && data.sessionVersion >= 1 &&
+        (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64)) &&
+        (!('resetBy' in data) || (data.resetBy is string && data.resetBy.size() <= 64)) &&
+        (!('adminSessionVersion' in data) || (data.adminSessionVersion is number && data.adminSessionVersion >= 1)) &&
+        (!('adminUpdatedAt' in data) || (data.adminUpdatedAt is string && data.adminUpdatedAt.size() <= 64)) &&
+        (!('adminResetBy' in data) || (data.adminResetBy is string && data.adminResetBy.size() <= 64));
+    }
+
+    function isValidTrustedDeviceEntry(entry) {
+      return entry is map &&
+        entry.keys().hasAll(['device_id', 'label']) &&
+        entry.device_id is string && entry.device_id.size() >= 6 && entry.device_id.size() <= 128 &&
+        entry.label is string && entry.label.size() >= 1 && entry.label.size() <= 120;
+    }
+
+    function isValidMasterSecurity(data) {
+      return data.keys().hasOnly([
+          'masterPinHash', 'masterPinSalt', 'masterPin',
+          'trusted_admin_devices', 'untrustedAdminSessionVersion',
+          'updatedAt', 'updatedByDeviceId'
+        ]) &&
+        (!('masterPinHash' in data) || (data.masterPinHash is string && data.masterPinHash.size() <= 128)) &&
+        (!('masterPinSalt' in data) || (data.masterPinSalt is string && data.masterPinSalt.size() <= 128)) &&
+        (!('masterPin' in data) || (data.masterPin is string && data.masterPin.size() <= 64)) &&
+        (!('untrustedAdminSessionVersion' in data) || (data.untrustedAdminSessionVersion is number && data.untrustedAdminSessionVersion >= 1)) &&
+        (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64)) &&
+        (!('updatedByDeviceId' in data) || (data.updatedByDeviceId is string && data.updatedByDeviceId.size() <= 128)) &&
+        (!('trusted_admin_devices' in data) || (
+          data.trusted_admin_devices is list &&
+          data.trusted_admin_devices.size() <= 3 &&
+          (data.trusted_admin_devices.size() < 1 || isValidTrustedDeviceEntry(data.trusted_admin_devices[0])) &&
+          (data.trusted_admin_devices.size() < 2 || isValidTrustedDeviceEntry(data.trusted_admin_devices[1])) &&
+          (data.trusted_admin_devices.size() < 3 || isValidTrustedDeviceEntry(data.trusted_admin_devices[2]))
+        ));
+    }
+
+    match /system/{docId} {
+      allow get: if docId in ['auth_config', 'master_security'];
+      allow list: if false;
+      allow create: if (docId == 'auth_config' && isValidAuthConfig(incoming())) ||
+        (docId == 'master_security' && isValidMasterSecurity(incoming()));
+      allow update: if (docId == 'auth_config' && isValidAuthConfig(incoming())) ||
+        (
+          docId == 'master_security' &&
+          isValidMasterSecurity(incoming()) &&
+          (
+            !('trusted_admin_devices' in existing()) ||
+            !(existing().trusted_admin_devices is list) ||
+            existing().trusted_admin_devices.size() == 0 ||
+            isTrustedAdminDevice(incoming().get('updatedByDeviceId', '')) ||
+            (
+              existing().trusted_admin_devices.size() < 3 &&
+              incoming().get('trusted_admin_devices', []).size() <= 3 &&
+              incoming().get('masterPinHash', '') == existing().get('masterPinHash', '') &&
+              incoming().get('masterPinSalt', '') == existing().get('masterPinSalt', '') &&
+              incoming().get('untrustedAdminSessionVersion', 1) == existing().get('untrustedAdminSessionVersion', 1)
+            )
+          )
+        );
+      allow delete: if false;
+    }
+
+    // Single-device claimed passwords & generated tokens
+    function isValidClaimedPassword(data) {
+      return data.keys().hasAll(['password']) &&
+        data.keys().hasOnly([
+          'password', 'deviceToken', 'claimedAt', 'lastLoginAt',
+          'firstLoginAt', 'firstLoginNotified', 'personName',
+          'isGamePass', 'passType', 'isGenerated', 'createdAt',
+          'lastSeenResetWeekKey', 'lastSeenResetAt',
+          'lastWeeklyTimerBoostWeekKey', 'lastWeeklyTimerBoostAt',
+          'lastDailyOpenBonusDate', 'lastDailyOpenBonusAt'
+        ]) &&
+        data.password is string && data.password.size() >= 3 && data.password.size() <= 64 &&
+        (!('deviceToken' in data) || data.deviceToken == null || (data.deviceToken is string && data.deviceToken.size() <= 128)) &&
+        (!('claimedAt' in data) || data.claimedAt == null || (data.claimedAt is string && data.claimedAt.size() <= 64)) &&
+        (!('lastLoginAt' in data) || data.lastLoginAt == null || (data.lastLoginAt is string && data.lastLoginAt.size() <= 64)) &&
+        (!('firstLoginAt' in data) || data.firstLoginAt == null || (data.firstLoginAt is string && data.firstLoginAt.size() <= 64)) &&
+        (!('firstLoginNotified' in data) || data.firstLoginNotified is bool) &&
+        (!('personName' in data) || data.personName == null || (data.personName is string && data.personName.size() <= 40 && hasNoIsoOrMarkup(data.personName))) &&
+        (!('isGamePass' in data) || data.isGamePass is bool) &&
+        (!('passType' in data) || data.passType in ['staff', 'game_pass']) &&
+        (!('isGenerated' in data) || data.isGenerated is bool) &&
+        (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64)) &&
+        (!('lastSeenResetWeekKey' in data) || (data.lastSeenResetWeekKey is string && data.lastSeenResetWeekKey.size() <= 40)) &&
+        (!('lastSeenResetAt' in data) || (data.lastSeenResetAt is string && data.lastSeenResetAt.size() <= 64)) &&
+        (!('lastWeeklyTimerBoostWeekKey' in data) || (data.lastWeeklyTimerBoostWeekKey is string && data.lastWeeklyTimerBoostWeekKey.size() <= 40)) &&
+        (!('lastWeeklyTimerBoostAt' in data) || (data.lastWeeklyTimerBoostAt is string && data.lastWeeklyTimerBoostAt.size() <= 64)) &&
+        (!('lastDailyOpenBonusDate' in data) || (data.lastDailyOpenBonusDate is string && data.lastDailyOpenBonusDate.size() <= 20)) &&
+        (!('lastDailyOpenBonusAt' in data) || (data.lastDailyOpenBonusAt is string && data.lastDailyOpenBonusAt.size() <= 64));
+    }
+
+    match /claimed_passwords/{password} {
+      allow get: if isValidId(password) && password.size() >= 3 && password.size() <= 64;
+      allow list: if true;
+      allow create: if isValidId(password) &&
+        password.size() >= 3 && password.size() <= 64 &&
+        isValidClaimedPassword(incoming()) &&
+        incoming().password == password;
+      allow update: if isValidId(password) &&
+        password.size() >= 3 && password.size() <= 64 &&
+        isValidClaimedPassword(incoming()) &&
+        incoming().password == existing().password &&
+        (!('deviceToken' in existing()) || existing().deviceToken == null || existing().deviceToken == '' || incoming().deviceToken == existing().deviceToken) &&
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly(['deviceToken', 'claimedAt', 'lastLoginAt', 'firstLoginAt', 'firstLoginNotified']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['firstLoginNotified']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['personName']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['lastSeenResetWeekKey', 'lastSeenResetAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['lastWeeklyTimerBoostWeekKey', 'lastWeeklyTimerBoostAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['lastDailyOpenBonusDate', 'lastDailyOpenBonusAt'])
+        );
+      allow delete: if isValidId(password) && password.size() >= 3 && password.size() <= 64;
+    }
+
+    // Sudoku leaderboard
+    function isValidSudokuScore(data) {
+      return data.keys().hasAll(['playerName', 'score', 'difficulty', 'timeSpent', 'createdAt']) &&
+        data.keys().hasOnly(['playerName', 'score', 'difficulty', 'timeSpent', 'timeFormatted', 'deviceToken', 'createdAt']) &&
+        data.playerName is string && data.playerName.size() >= 1 && data.playerName.size() <= 40 && hasNoIsoOrMarkup(data.playerName) &&
+        data.score is number && data.score >= 0 && data.score <= 500000 &&
+        data.difficulty in ['Easy', 'Medium', 'Hard', 'Expert'] &&
+        data.timeSpent is number && data.timeSpent >= 0 && data.timeSpent <= 86400 &&
+        (!('timeFormatted' in data) || (data.timeFormatted is string && data.timeFormatted.size() <= 16)) &&
+        (!('deviceToken' in data) || (data.deviceToken is string && data.deviceToken.size() <= 128)) &&
+        data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    match /sudoku_leaderboard/{docId} {
+      allow get: if isValidId(docId);
+      allow list: if true;
+      allow create: if isValidId(docId) && isValidSudokuScore(incoming());
+      allow update, delete: if false;
+    }
+
+    // Pastry Jewels Hall of Fame leaderboard
+    function isValidPastryScore(data) {
+      return data.keys().hasAll(['name', 'score', 'updatedAt']) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 40 && hasNoIsoOrMarkup(data.name) &&
+        data.score is number && data.score >= 0 && data.score <= 5000000 &&
+        data.updatedAt is number && data.updatedAt > 0 &&
+        (!('combo' in data) || (data.combo is number && data.combo >= 0 && data.combo <= 40)) &&
+        (!('cleared' in data) || (data.cleared is number && data.cleared >= 0 && data.cleared <= 50000)) &&
+        (!('date' in data) || (data.date is string && data.date.size() <= 20 && hasNoIsoOrMarkup(data.date))) &&
+        (!('badgeEmoji' in data) || (data.badgeEmoji is string && data.badgeEmoji.size() <= 32 && hasNoIsoOrMarkup(data.badgeEmoji))) &&
+        (!('badgePhoto' in data) || isValidAvatarPhoto(data.badgePhoto)) &&
+        (!('deviceToken' in data) || (data.deviceToken is string && data.deviceToken.size() <= 128)) &&
+        (!('password' in data) || (data.password is string && data.password.size() <= 64)) &&
+        (!('isCheater' in data) || data.isCheater is bool) &&
+        (!('cheatReason' in data) || (data.cheatReason is string && data.cheatReason.size() <= 200)) &&
+        (!('flaggedAt' in data) || (data.flaggedAt is number && data.flaggedAt >= 0)) &&
+        (!('attemptedScore' in data) || (data.attemptedScore is number && data.attemptedScore >= 0)) &&
+        (!('isQuarantined' in data) || data.isQuarantined is bool) &&
+        (!('quarantinedAt' in data) || (data.quarantinedAt is number && data.quarantinedAt >= 0)) &&
+        (!('quarantineReason' in data) || (data.quarantineReason is string && data.quarantineReason.size() <= 200)) &&
+        (!('adminEditedAt' in data) || (data.adminEditedAt is number && data.adminEditedAt >= 0)) &&
+        (!('adminEditorDeviceId' in data) || (data.adminEditorDeviceId is string && data.adminEditorDeviceId.size() <= 128)) &&
+        (!('weeklyResetWeekKey' in data) || (data.weeklyResetWeekKey is string && data.weeklyResetWeekKey.size() <= 40 && data.weeklyResetWeekKey.matches('^sunday_[0-9]{4}_[0-9]{2}_[0-9]{2}(_m[0-9]+)?$'))) &&
+        (!('lastOpenedAt' in data) || (data.lastOpenedAt is number && data.lastOpenedAt >= 0)) &&
+        (!('blackjackMatchId' in data) || (data.blackjackMatchId is string && data.blackjackMatchId.size() <= 128)) &&
+        (!('hasBlackjackChips' in data) || data.hasBlackjackChips is bool) &&
+        (!('hasPastrySlashCroissants' in data) || data.hasPastrySlashCroissants is bool) &&
+        (!('hasOrnamentBobbleBadge' in data) || data.hasOrnamentBobbleBadge is bool) &&
+        (!('hasCrumpitRushBadge' in data) || data.hasCrumpitRushBadge is bool) &&
+        (!('activeBadge' in data) || data.activeBadge == null || data.activeBadge in ['croissants', 'chips', 'ornaments', 'crumpit_rush']) &&
+        ((('hasBlackjackChips' in data && data.hasBlackjackChips == true) ? 1 : 0) +
+         (('hasPastrySlashCroissants' in data && data.hasPastrySlashCroissants == true) ? 1 : 0) +
+         (('hasOrnamentBobbleBadge' in data && data.hasOrnamentBobbleBadge == true) ? 1 : 0) +
+         (('hasCrumpitRushBadge' in data && data.hasCrumpitRushBadge == true) ? 1 : 0)) <= 1 &&
+        (!('scoreSource' in data) || data.scoreSource in ['pastry_jewels', 'pastry_slash', 'blackjack', 'admin', 'ornament_bobble', 'crumpit_rush', 'daily_gift']) &&
+        (!('isAdminAdjustment' in data) || data.isAdminAdjustment is bool) &&
+        (!('isSimulatedPlayer' in data) || data.isSimulatedPlayer is bool) &&
+        (!('simEmoji' in data) || (data.simEmoji is string && data.simEmoji.size() <= 32 && hasNoIsoOrMarkup(data.simEmoji))) &&
+        (!('simPhoto' in data) || isValidAvatarPhoto(data.simPhoto)) &&
+        (!('isGamePass' in data) || (data.isGamePass is bool && (data.isGamePass == false || data.get('isSimulatedPlayer', false) == true)));
+    }
+
+    function hasOnlyAllowedPastryScoreKeys(data) {
+      return data.keys().hasOnly([
+        'name', 'score', 'combo', 'cleared', 'date', 'badgeEmoji', 'badgePhoto',
+        'deviceToken', 'password', 'updatedAt',
+        'isCheater', 'cheatReason', 'flaggedAt', 'attemptedScore',
+        'isQuarantined', 'quarantinedAt', 'quarantineReason',
+        'adminEditedAt', 'adminEditorDeviceId', 'weeklyResetWeekKey',
+        'lastOpenedAt', 'blackjackMatchId', 'hasBlackjackChips', 'hasPastrySlashCroissants',
+        'hasOrnamentBobbleBadge', 'hasCrumpitRushBadge', 'activeBadge',
+        'scoreSource', 'isAdminAdjustment', 'isSimulatedPlayer', 'simEmoji', 'simPhoto',
+        'isGamePass'
+      ]);
+    }
+
+    function isAtomicWeeklyResetWrite() {
+      return incoming().diff(existing()).affectedKeys().hasOnly(['score', 'combo', 'date', 'weeklyResetWeekKey', 'updatedAt', 'hasBlackjackChips', 'hasPastrySlashCroissants', 'hasOrnamentBobbleBadge', 'hasCrumpitRushBadge', 'activeBadge']) &&
+        incoming().score == 0 &&
+        incoming().get('combo', 0) == 0 &&
+        incoming().get('date', '—') == '—' &&
+        incoming().get('hasBlackjackChips', false) == false &&
+        incoming().get('hasPastrySlashCroissants', false) == false &&
+        incoming().get('hasOrnamentBobbleBadge', false) == false &&
+        incoming().get('hasCrumpitRushBadge', false) == false &&
+        incoming().get('activeBadge', null) == null &&
+        ('weeklyResetWeekKey' in incoming()) &&
+        getAfter(/databases/$(database)/documents/pastry_leaderboard_meta/weekly_reset).data.lastResetWeekKey == incoming().weeklyResetWeekKey;
+    }
+
+    function isBlackjackPayoutMatchValidCreate(scoreId, matchId) {
+      let matchPath = /databases/$(database)/documents/pastry_blackjack_challenges/$(matchId);
+      let matchBefore = get(matchPath).data;
+      let matchAfter = getAfter(matchPath).data;
+      return matchBefore.payoutApplied == false &&
+        matchAfter.get('mode', 'pvp_points') != 'pvp_money' &&
+        matchAfter.status == 'finished' &&
+        matchAfter.payoutApplied == true &&
+        matchAfter.winnerId != 'draw' &&
+        matchAfter.winnerLeaderboardDocId == scoreId &&
+        ((matchAfter.wager <= 5000000 && incoming().score == matchAfter.wager) || (matchAfter.wager > 5000000 && incoming().score == 5000000));
+    }
+
+    function isBlackjackPayoutCreate(scoreId) {
+      return ('blackjackMatchId' in incoming()) &&
+        isValidId(incoming().blackjackMatchId) &&
+        (!('scoreSource' in incoming()) || incoming().scoreSource == 'blackjack') &&
+        isBlackjackPayoutMatchValidCreate(scoreId, incoming().blackjackMatchId);
+    }
+
+    function isBlackjackPayoutMatchValidUpdate(scoreId, matchId) {
+      let matchPath = /databases/$(database)/documents/pastry_blackjack_challenges/$(matchId);
+      let matchBefore = get(matchPath).data;
+      let matchAfter = getAfter(matchPath).data;
+      return matchBefore.payoutApplied == false &&
+        matchAfter.get('mode', 'pvp_points') != 'pvp_money' &&
+        matchAfter.status == 'finished' &&
+        matchAfter.payoutApplied == true &&
+        matchAfter.winnerId != 'draw' &&
+        (
+          (
+            matchAfter.winnerLeaderboardDocId == scoreId &&
+            ((existing().score + matchAfter.wager <= 5000000 && incoming().score == existing().score + matchAfter.wager) || (existing().score + matchAfter.wager > 5000000 && incoming().score == 5000000))
+          ) ||
+          (
+            matchAfter.loserLeaderboardDocId == scoreId &&
+            ((existing().score >= matchAfter.wager && incoming().score == existing().score - matchAfter.wager) || (existing().score < matchAfter.wager && incoming().score == 0))
+          )
+        );
+    }
+
+    function isBlackjackPayoutUpdate(scoreId) {
+      return ('blackjackMatchId' in incoming()) &&
+        isValidId(incoming().blackjackMatchId) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['score', 'combo', 'date', 'updatedAt', 'blackjackMatchId', 'hasBlackjackChips', 'hasPastrySlashCroissants', 'scoreSource', 'hasOrnamentBobbleBadge', 'hasCrumpitRushBadge', 'activeBadge']) &&
+        (!('scoreSource' in incoming()) || incoming().scoreSource == 'blackjack') &&
+        incoming().name == existing().name &&
+        incoming().get('isCheater', false) == existing().get('isCheater', false) &&
+        isBlackjackPayoutMatchValidUpdate(scoreId, incoming().blackjackMatchId);
+    }
+
+    function isCheaterFlagUpdate() {
+      return incoming().diff(existing()).affectedKeys().hasOnly(['isCheater', 'isQuarantined', 'quarantinedAt', 'quarantineReason', 'cheatReason', 'flaggedAt', 'attemptedScore', 'updatedAt']) &&
+        incoming().isCheater == true &&
+        incoming().score == existing().score;
+    }
+
+    function isTrustedAdminLeaderboardEdit() {
+      return isValidAdminEditorId(incoming().get('adminEditorDeviceId', '')) &&
+        incoming().diff(existing()).addedKeys().hasOnly([
+          'name', 'score', 'combo', 'cleared', 'date', 'badgeEmoji', 'badgePhoto',
+          'deviceToken', 'password', 'updatedAt',
+          'adminEditedAt', 'adminEditorDeviceId',
+          'isCheater', 'cheatReason', 'flaggedAt', 'attemptedScore',
+          'isQuarantined', 'quarantinedAt', 'quarantineReason',
+          'lastOpenedAt', 'blackjackMatchId', 'hasBlackjackChips', 'hasPastrySlashCroissants',
+          'hasOrnamentBobbleBadge', 'hasCrumpitRushBadge', 'activeBadge',
+          'scoreSource', 'isAdminAdjustment', 'simPhoto', 'isGamePass'
+        ]) &&
+        incoming().diff(existing()).changedKeys().hasOnly([
+          'name', 'score', 'combo', 'cleared', 'date', 'badgeEmoji', 'badgePhoto',
+          'deviceToken', 'password', 'updatedAt',
+          'adminEditedAt', 'adminEditorDeviceId',
+          'isCheater', 'cheatReason', 'flaggedAt', 'attemptedScore',
+          'isQuarantined', 'quarantinedAt', 'quarantineReason',
+          'lastOpenedAt', 'blackjackMatchId', 'hasBlackjackChips', 'hasPastrySlashCroissants',
+          'hasOrnamentBobbleBadge', 'hasCrumpitRushBadge', 'activeBadge',
+          'scoreSource', 'isAdminAdjustment', 'simPhoto', 'isGamePass'
+        ]);
+    }
+
+    function isPlayerSelfLeaderboardUpdate() {
+      return incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'score', 'combo', 'cleared', 'date', 'badgeEmoji', 'badgePhoto',
+          'deviceToken', 'password', 'updatedAt', 'lastOpenedAt',
+          'hasBlackjackChips', 'hasPastrySlashCroissants',
+          'hasOrnamentBobbleBadge', 'hasCrumpitRushBadge', 'activeBadge',
+          'scoreSource'
+        ]) &&
+        incoming().name != 'Ace' &&
+        existing().get('isCheater', false) == false &&
+        existing().get('isQuarantined', false) == false &&
+        incoming().get('isCheater', false) == existing().get('isCheater', false) &&
+        incoming().get('isQuarantined', false) == existing().get('isQuarantined', false) &&
+        (
+          !('scoreSource' in incoming()) ||
+          incoming().scoreSource in ['pastry_jewels', 'pastry_slash', 'ornament_bobble', 'crumpit_rush', 'daily_gift'] ||
+          (
+            incoming().scoreSource == existing().get('scoreSource', 'pastry_jewels') &&
+            incoming().score == existing().score
+          )
+        ) &&
+        ((('hasBlackjackChips' in incoming() && incoming().hasBlackjackChips == true) ? 1 : 0) +
+         (('hasPastrySlashCroissants' in incoming() && incoming().hasPastrySlashCroissants == true) ? 1 : 0) +
+         (('hasOrnamentBobbleBadge' in incoming() && incoming().hasOrnamentBobbleBadge == true) ? 1 : 0) +
+         (('hasCrumpitRushBadge' in incoming() && incoming().hasCrumpitRushBadge == true) ? 1 : 0)) <= 1 &&
+        (!('deviceToken' in existing()) || existing().deviceToken == '' || incoming().get('deviceToken', '') == existing().deviceToken);
+    }
+
+    function isSimulatedLeaderboardWrite(scoreId) {
+      return scoreId.matches('^sim_.*') &&
+        incoming().get('isSimulatedPlayer', false) == true &&
+        incoming().score is int &&
+        incoming().score >= 0 && incoming().score <= 5000000 &&
+        incoming().name != 'Ace' &&
+        incoming().get('isCheater', false) == false;
+    }
+
+    match /pastry_leaderboard/{scoreId} {
+      allow get: if isValidLeaderboardId(scoreId);
+      allow list: if true;
+      allow create: if isValidLeaderboardId(scoreId) &&
+        isValidPastryScore(incoming()) &&
+        hasOnlyAllowedPastryScoreKeys(incoming()) &&
+        (
+          (
+            scoreId == 'Ace' &&
+            incoming().name is string &&
+            incoming().name.size() >= 1 &&
+            incoming().name.size() <= 40 &&
+            hasNoIsoOrMarkup(incoming().name) &&
+            (isValidAdminEditorId(incoming().get('adminEditorDeviceId', '')) || isBlackjackPayoutCreate(scoreId))
+          ) ||
+          isSimulatedLeaderboardWrite(scoreId) ||
+          (
+            scoreId != 'Ace' &&
+            !scoreId.matches('^sim_.*') &&
+            incoming().name != 'Ace' &&
+            !('adminEditedAt' in incoming()) &&
+            !('adminEditorDeviceId' in incoming()) &&
+            (!('isAdminAdjustment' in incoming()) || incoming().isAdminAdjustment == false) &&
+            (!('scoreSource' in incoming()) || incoming().scoreSource in ['pastry_jewels', 'pastry_slash'] || (incoming().scoreSource == 'blackjack' && isBlackjackPayoutCreate(scoreId))) &&
+            (!('isCheater' in incoming()) || (incoming().isCheater == true && incoming().score == 0))
+          ) ||
+          (
+            scoreId != 'Ace' &&
+            isValidAdminEditorId(incoming().get('adminEditorDeviceId', ''))
+          )
+        );
+      allow update: if isValidLeaderboardId(scoreId) &&
+        isValidPastryScore(incoming()) &&
+        hasOnlyAllowedPastryScoreKeys(incoming()) &&
+        (
+          isAtomicWeeklyResetWrite() ||
+          isBlackjackPayoutUpdate(scoreId) ||
+          isCheaterFlagUpdate() ||
+          isSimulatedLeaderboardWrite(scoreId) ||
+          (
+            scoreId == 'Ace' &&
+            incoming().name is string &&
+            incoming().name.size() >= 1 &&
+            incoming().name.size() <= 40 &&
+            hasNoIsoOrMarkup(incoming().name) &&
+            isTrustedAdminLeaderboardEdit()
+          ) ||
+          (
+            scoreId != 'Ace' &&
+            (
+              isTrustedAdminLeaderboardEdit() ||
+              isPlayerSelfLeaderboardUpdate()
+            )
+          )
+        );
+      allow delete: if isValidLeaderboardId(scoreId) &&
+        scoreId != 'Ace' &&
+        !scoreId.matches('^tok_.*');
+    }
+
+    // Pastry leaderboard metadata (Top Boss prize, weekly reset, broadcasts, timer boost)
+    function isValidTopBossPrize(data) {
+      return data.keys().hasOnly([
+          'bossName', 'bossScore', 'prizeId', 'prizeEmoji', 'prizeName',
+          'bannerEmoji', 'bannerPhoto', 'bannerMode',
+          'claimedAt', 'resetAt', 'updatedAt'
+        ]) &&
+        (!('bossName' in data) || (data.bossName is string && data.bossName.size() <= 40 && hasNoIsoOrMarkup(data.bossName))) &&
+        (!('bossScore' in data) || (data.bossScore is number && data.bossScore >= 0 && data.bossScore <= 5000000)) &&
+        (!('prizeId' in data) || (data.prizeId is string && data.prizeId.size() <= 64)) &&
+        (!('prizeEmoji' in data) || (data.prizeEmoji is string && data.prizeEmoji.size() <= 32 && hasNoIsoOrMarkup(data.prizeEmoji))) &&
+        (!('prizeName' in data) || (data.prizeName is string && data.prizeName.size() <= 80 && hasNoIsoOrMarkup(data.prizeName))) &&
+        (!('bannerEmoji' in data) || (data.bannerEmoji is string && data.bannerEmoji.size() <= 32 && hasNoIsoOrMarkup(data.bannerEmoji))) &&
+        (!('bannerPhoto' in data) || isValidAvatarPhoto(data.bannerPhoto)) &&
+        (!('bannerMode' in data) || data.bannerMode in ['', 'prize', 'emoji', 'photo']) &&
+        (!('claimedAt' in data) || data.claimedAt is number) &&
+        (!('resetAt' in data) || data.resetAt is number || (data.resetAt is string && data.resetAt.size() <= 64)) &&
+        (!('updatedAt' in data) || data.updatedAt is number || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
+    function isValidDailyGiftLog(data) {
+      return data.keys().hasAll(['claims']) &&
+        data.keys().hasOnly(['claims', 'updatedAt']) &&
+        data.claims is map &&
+        data.claims.size() <= 3000 &&
+        (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
+    function isValidWeeklyResetMeta(data) {
+      return data.keys().hasAll(['lastResetTimestamp', 'lastResetWeekKey']) &&
+        data.keys().hasOnly(['lastResetTimestamp', 'lastResetWeekKey', 'resetAt']) &&
+        data.lastResetTimestamp is number && data.lastResetTimestamp >= 0 &&
+        data.lastResetWeekKey is string && data.lastResetWeekKey.size() <= 40 && data.lastResetWeekKey.matches('^sunday_[0-9]{4}_[0-9]{2}_[0-9]{2}(_m[0-9]+)?$') &&
+        (!('resetAt' in data) || (data.resetAt is string && data.resetAt.size() <= 64));
+    }
+
+    function isValidWeeklyResetSeenMaster(data) {
+      return data.keys().hasAll(['lastSeenResetWeekKey']) &&
+        data.keys().hasOnly(['lastSeenResetWeekKey', 'seenAt']) &&
+        data.lastSeenResetWeekKey is string && data.lastSeenResetWeekKey.size() <= 40 &&
+        (!('seenAt' in data) || (data.seenAt is string && data.seenAt.size() <= 64));
+    }
+
+    function isValidWeeklyTimerBoostMaster(data) {
+      return data.keys().hasAll(['lastWeeklyTimerBoostWeekKey']) &&
+        data.keys().hasOnly(['lastWeeklyTimerBoostWeekKey', 'updatedAt']) &&
+        data.lastWeeklyTimerBoostWeekKey is string && data.lastWeeklyTimerBoostWeekKey.size() <= 40 &&
+        (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
+    function isValidDailyOpenBonusMaster(data) {
+      return data.keys().hasAll(['lastDailyOpenBonusDate']) &&
+        data.keys().hasOnly(['lastDailyOpenBonusDate', 'updatedAt']) &&
+        data.lastDailyOpenBonusDate is string && data.lastDailyOpenBonusDate.size() <= 20 &&
+        (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
+    function isValidAdminBroadcast(data) {
+      return data.keys().hasAll(['id', 'message', 'sentAt', 'sentBy']) &&
+        data.keys().hasOnly(['id', 'message', 'sentAt', 'sentBy', 'type']) &&
+        data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 1500 &&
+        data.sentAt is number && data.sentAt > 0 &&
+        data.sentBy is string && data.sentBy.size() <= 40 &&
+        (!('type' in data) || data.type in ['qr_share', 'custom']);
+    }
+
+    match /pastry_leaderboard_meta/{docId} {
+      allow get: if docId in ['top_boss_prize', 'weekly_reset', 'weekly_reset_seen_master', 'weekly_timer_boost_master', 'daily_open_bonus_master', 'admin_broadcast', 'daily_gift_log'];
+      allow list: if false;
+      allow create, update: if (docId == 'top_boss_prize' && isValidTopBossPrize(incoming())) ||
+        (docId == 'daily_gift_log' && isValidDailyGiftLog(incoming())) ||
+        (docId == 'weekly_reset' && isValidWeeklyResetMeta(incoming())) ||
+        (docId == 'weekly_reset_seen_master' && isValidWeeklyResetSeenMaster(incoming())) ||
+        (docId == 'weekly_timer_boost_master' && isValidWeeklyTimerBoostMaster(incoming())) ||
+        (docId == 'daily_open_bonus_master' && isValidDailyOpenBonusMaster(incoming())) ||
+        (docId == 'admin_broadcast' && isValidAdminBroadcast(incoming()));
+      allow delete: if false;
+    }
+
+    // Peer-to-peer encrypted private messages
+    function isValidChatToken(tok) {
+      return tok is string && tok.size() >= 1 && tok.size() <= 128;
+    }
+
+    function isValidPrivateMessage(data) {
+      return data.keys().hasAll(['chatId', 'senderId', 'recipientId', 'participants', 'ciphertext', 'iv', 'createdAt']) &&
+        data.keys().hasOnly(['chatId', 'senderId', 'senderName', 'recipientId', 'recipientName', 'participants', 'ciphertext', 'iv', 'cipherVersion', 'createdAt', 'readAt']) &&
+        data.chatId is string && data.chatId.size() >= 3 && data.chatId.size() <= 260 &&
+        isValidChatToken(data.senderId) &&
+        isValidChatToken(data.recipientId) &&
+        data.senderId != data.recipientId &&
+        data.participants is list && data.participants.size() == 2 &&
+        data.participants[0] is string && data.participants[1] is string &&
+        data.senderId in data.participants &&
+        data.recipientId in data.participants &&
+        data.ciphertext is string && data.ciphertext.size() >= 1 && data.ciphertext.size() <= 8000 &&
+        data.iv is string && data.iv.size() <= 128 &&
+        data.createdAt is number &&
+        (!('senderName' in data) || (data.senderName is string && data.senderName.size() <= 80)) &&
+        (!('recipientName' in data) || (data.recipientName is string && data.recipientName.size() <= 80)) &&
+        (!('cipherVersion' in data) || (data.cipherVersion is string && data.cipherVersion.size() <= 32)) &&
+        (!('readAt' in data) || data.readAt == null || data.readAt is number);
+    }
+
+    match /pastry_private_messages/{messageId} {
+      allow get: if isValidId(messageId);
+      allow list: if true;
+      allow create: if isValidId(messageId) && isValidPrivateMessage(incoming());
+      allow update: if isValidId(messageId) &&
+        isValidPrivateMessage(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['readAt']) &&
+        incoming().chatId == existing().chatId &&
+        incoming().senderId == existing().senderId &&
+        incoming().recipientId == existing().recipientId &&
+        incoming().ciphertext == existing().ciphertext &&
+        incoming().iv == existing().iv &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(messageId);
+    }
+
+    // Real-time online presence
+    function isValidPresenceId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 160 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidOnlinePresence(data) {
+      return data.keys().hasAll(['tokenId', 'playerName', 'password', 'tabId', 'online', 'lastActiveAt', 'clientSentAt']) &&
+        data.keys().hasOnly(['tokenId', 'playerName', 'password', 'tabId', 'online', 'lastActiveAt', 'clientSentAt']) &&
+        data.tokenId is string && data.tokenId.size() >= 1 && data.tokenId.size() <= 128 &&
+        data.playerName is string && data.playerName.size() >= 1 && data.playerName.size() <= 80 &&
+        data.password is string && data.password.size() <= 64 &&
+        data.tabId is string && data.tabId.size() >= 1 && data.tabId.size() <= 64 &&
+        data.online is bool &&
+        data.lastActiveAt is timestamp &&
+        data.lastActiveAt == request.time &&
+        data.clientSentAt is number &&
+        data.clientSentAt > 0;
+    }
+
+    match /pastry_online_presence/{presenceId} {
+      allow get: if isValidPresenceId(presenceId);
+      allow list: if true;
+      allow create: if isValidPresenceId(presenceId) && isValidOnlinePresence(incoming());
+      allow update: if isValidPresenceId(presenceId) &&
+        isValidOnlinePresence(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['playerName', 'password', 'online', 'lastActiveAt', 'clientSentAt']) &&
+        incoming().tokenId == existing().tokenId &&
+        incoming().tabId == existing().tabId;
+      allow delete: if isValidPresenceId(presenceId);
+    }
+
+    // Messenger Do Not Disturb preferences
+    function isValidMessengerPrefs(data) {
+      return data.keys().hasAll(['tokenId', 'dnd', 'updatedAt']) &&
+        data.keys().hasOnly(['tokenId', 'dnd', 'updatedAt']) &&
+        data.tokenId is string && data.tokenId.size() >= 1 && data.tokenId.size() <= 128 &&
+        data.dnd is bool &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    match /pastry_messenger_prefs/{prefId} {
+      allow get: if isValidId(prefId);
+      allow list: if true;
+      allow create: if isValidId(prefId) && isValidMessengerPrefs(incoming());
+      allow update: if isValidId(prefId) &&
+        isValidMessengerPrefs(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['dnd', 'updatedAt']) &&
+        incoming().tokenId == existing().tokenId;
+      allow delete: if false;
+    }
+
+    // Per-player Pastry Jewels power-up inventory
+    function isValidPowerUpKey(k) {
+      return k in ['rolling_pin', 'extra_frosting', 'pastry_shifter', 'super_whisk'];
+    }
+
+    function isValidEquippedList(list) {
+      return list is list &&
+        list.size() <= 2 &&
+        (list.size() < 1 || isValidPowerUpKey(list[0])) &&
+        (list.size() < 2 || (isValidPowerUpKey(list[1]) && list[1] != list[0]));
+    }
+
+    function isValidInventoryCount(val) {
+      return val is int && val >= 0 && val <= 999;
+    }
+
+    function isValidPlayerInventory(data) {
+      return data.keys().hasAll(['tokenId', 'rolling_pin', 'extra_frosting', 'pastry_shifter', 'super_whisk', 'equipped', 'updatedAt']) &&
+        data.keys().hasOnly(['tokenId', 'rolling_pin', 'extra_frosting', 'pastry_shifter', 'super_whisk', 'equipped', 'updatedAt']) &&
+        data.tokenId is string && data.tokenId.size() >= 1 && data.tokenId.size() <= 128 &&
+        isValidInventoryCount(data.rolling_pin) &&
+        isValidInventoryCount(data.extra_frosting) &&
+        isValidInventoryCount(data.pastry_shifter) &&
+        isValidInventoryCount(data.super_whisk) &&
+        isValidEquippedList(data.equipped) &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    match /pastry_player_inventory/{inventoryId} {
+      allow get: if isValidId(inventoryId);
+      allow list: if true;
+      allow create: if isValidId(inventoryId) && isValidPlayerInventory(incoming());
+      allow update: if isValidId(inventoryId) &&
+        isValidPlayerInventory(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['rolling_pin', 'extra_frosting', 'pastry_shifter', 'super_whisk', 'equipped', 'updatedAt']) &&
+        incoming().tokenId == existing().tokenId;
+      allow delete: if false;
+    }
+
+    // Player feedback submissions
+    function isValidPlayerFeedback(data) {
+      return data.keys().hasAll(['id', 'senderTokenId', 'senderName', 'message', 'createdAt', 'readByAdmin']) &&
+        data.keys().hasOnly(['id', 'senderTokenId', 'senderName', 'senderPassword', 'message', 'createdAt', 'readByAdmin']) &&
+        data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+        data.senderTokenId is string && data.senderTokenId.size() >= 1 && data.senderTokenId.size() <= 128 &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80 &&
+        (!('senderPassword' in data) || (data.senderPassword is string && data.senderPassword.size() <= 64)) &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 1500 &&
+        data.createdAt is number &&
+        data.readByAdmin is bool;
+    }
+
+    match /pastry_player_feedback/{feedbackId} {
+      allow get: if isValidId(feedbackId);
+      allow list: if true;
+      allow create: if isValidId(feedbackId) && isValidPlayerFeedback(incoming());
+      allow update: if isValidId(feedbackId) &&
+        isValidPlayerFeedback(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['readByAdmin']) &&
+        incoming().id == existing().id &&
+        incoming().senderTokenId == existing().senderTokenId &&
+        incoming().message == existing().message &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(feedbackId);
+    }
+
+    // Master Admin unrecognized-device intruder alerts
+    function isValidMasterIntruderAlert(data) {
+      return data.keys().hasAll(['id', 'device_id', 'deviceLabel', 'userAgent', 'timestamp', 'createdAtIso', 'dismissedFromPopup', 'forceLoggedOutAt']) &&
+        data.keys().hasOnly(['id', 'device_id', 'deviceLabel', 'userAgent', 'timestamp', 'createdAtIso', 'dismissedFromPopup', 'forceLoggedOutAt']) &&
+        data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+        data.device_id is string && data.device_id.size() >= 1 && data.device_id.size() <= 128 &&
+        data.deviceLabel is string && data.deviceLabel.size() >= 1 && data.deviceLabel.size() <= 120 &&
+        data.userAgent is string && data.userAgent.size() <= 400 &&
+        data.timestamp is number && data.timestamp > 0 &&
+        data.createdAtIso is string && data.createdAtIso.size() >= 1 && data.createdAtIso.size() <= 64 &&
+        data.dismissedFromPopup is bool &&
+        (data.forceLoggedOutAt == null || data.forceLoggedOutAt is number);
+    }
+
+    match /master_intruder_alerts/{alertId} {
+      allow get: if isValidId(alertId);
+      allow list: if true;
+      allow create: if isValidId(alertId) && isValidMasterIntruderAlert(incoming());
+      allow update: if isValidId(alertId) &&
+        isValidMasterIntruderAlert(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['dismissedFromPopup', 'forceLoggedOutAt']) &&
+        incoming().id == existing().id &&
+        incoming().device_id == existing().device_id &&
+        incoming().deviceLabel == existing().deviceLabel &&
+        incoming().userAgent == existing().userAgent &&
+        incoming().timestamp == existing().timestamp &&
+        incoming().createdAtIso == existing().createdAtIso;
+      allow delete: if isValidId(alertId);
+    }
+
+    // Master-only anti-tamper cheat alerts
+    function isValidMasterCheatAlert(data) {
+      return data.keys().hasAll(['id', 'playerName', 'deviceToken', 'attemptedScore', 'reason', 'timestamp', 'readByAdmin']) &&
+        data.keys().hasOnly([
+          'id', 'playerName', 'authStatus', 'deviceToken', 'password',
+          'attemptedScore', 'previousScore', 'scoreDelta', 'source',
+          'exploitType', 'deviceType', 'deviceLabel',
+          'outcome', 'reason', 'timestamp', 'readByAdmin'
+        ]) &&
+        data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+        data.playerName is string && data.playerName.size() >= 1 && data.playerName.size() <= 80 && hasNoIsoOrMarkup(data.playerName) &&
+        (!('authStatus' in data) || data.authStatus in ['Authenticated', 'Unauthenticated']) &&
+        data.deviceToken is string && data.deviceToken.size() >= 1 && data.deviceToken.size() <= 128 &&
+        (!('password' in data) || (data.password is string && data.password.size() <= 64)) &&
+        data.attemptedScore is number && data.attemptedScore >= 0 &&
+        (!('previousScore' in data) || (data.previousScore is number && data.previousScore >= 0)) &&
+        (!('scoreDelta' in data) || data.scoreDelta is number) &&
+        (!('source' in data) || (data.source is string && data.source.size() <= 40 && hasNoIsoOrMarkup(data.source))) &&
+        (!('exploitType' in data) || (data.exploitType is string && data.exploitType.size() <= 80 && hasNoIsoOrMarkup(data.exploitType))) &&
+        (!('deviceType' in data) || (data.deviceType is string && data.deviceType.size() <= 40 && hasNoIsoOrMarkup(data.deviceType))) &&
+        (!('deviceLabel' in data) || (data.deviceLabel is string && data.deviceLabel.size() <= 120 && hasNoIsoOrMarkup(data.deviceLabel))) &&
+        (!('outcome' in data) || data.outcome in ['BLOCKED', 'NOT BLOCKED']) &&
+        data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 200 && hasNoIsoOrMarkup(data.reason) &&
+        data.timestamp is number && data.timestamp > 0 &&
+        data.readByAdmin is bool;
+    }
+
+    match /master_cheat_alerts/{alertId} {
+      allow get: if isValidId(alertId);
+      allow list: if true;
+      allow create: if isValidId(alertId) && isValidMasterCheatAlert(incoming());
+      allow update: if isValidId(alertId) &&
+        isValidMasterCheatAlert(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['readByAdmin']) &&
+        incoming().id == existing().id &&
+        incoming().playerName == existing().playerName &&
+        incoming().deviceToken == existing().deviceToken &&
+        incoming().attemptedScore == existing().attemptedScore &&
+        incoming().reason == existing().reason &&
+        incoming().timestamp == existing().timestamp;
+      allow delete: if isValidId(alertId);
+    }
+
+    // Real-time Connect 4 multiplayer rooms
+    function isValidConnect4Reaction(reaction) {
+      return reaction is map &&
+        reaction.keys().hasAll(['emoji', 'by', 'timestamp']) &&
+        reaction.keys().hasOnly(['emoji', 'by', 'timestamp']) &&
+        reaction.emoji is string && reaction.emoji.size() >= 1 && reaction.emoji.size() <= 16 &&
+        reaction.by is string && reaction.by.size() >= 1 && reaction.by.size() <= 40 &&
+        reaction.timestamp is number;
+    }
+
+    function isValidConnect4Room(data) {
+      return data.keys().hasAll(['roomId', 'roomCode', 'status', 'player1Id', 'player1Name', 'board', 'currentTurn']) &&
+        data.keys().hasOnly([
+          'roomId', 'roomCode', 'status', 'player1Id', 'player1Name',
+          'player2Id', 'player2Name', 'board', 'currentTurn',
+          'winner', 'winningIndices', 'lastMoveCol', 'lastMoveRow', 'reaction', 'updatedAt'
+        ]) &&
+        data.roomId is string && data.roomId.size() >= 1 && data.roomId.size() <= 128 &&
+        data.roomCode is string && data.roomCode.size() >= 2 && data.roomCode.size() <= 12 &&
+        data.status in ['waiting', 'playing', 'finished'] &&
+        data.player1Id is string && data.player1Id.size() >= 1 && data.player1Id.size() <= 128 &&
+        data.player1Name is string && data.player1Name.size() >= 1 && data.player1Name.size() <= 40 &&
+        (!('player2Id' in data) || (data.player2Id is string && data.player2Id.size() <= 128)) &&
+        (!('player2Name' in data) || (data.player2Name is string && data.player2Name.size() <= 40)) &&
+        data.board is list && data.board.size() == 42 &&
+        data.currentTurn in ['P1', 'P2'] &&
+        (!('winner' in data) || data.winner == null || data.winner in ['P1', 'P2', 'draw']) &&
+        (!('winningIndices' in data) || (data.winningIndices is list && data.winningIndices.size() <= 4)) &&
+        (!('lastMoveCol' in data) || data.lastMoveCol == null || (data.lastMoveCol is number && data.lastMoveCol >= 0 && data.lastMoveCol <= 6)) &&
+        (!('lastMoveRow' in data) || data.lastMoveRow == null || (data.lastMoveRow is number && data.lastMoveRow >= 0 && data.lastMoveRow <= 5)) &&
+        (!('reaction' in data) || isValidConnect4Reaction(data.reaction)) &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp || data.updatedAt is number);
+    }
+
+    match /connect4_rooms/{roomId} {
+      allow get: if isValidId(roomId);
+      allow list: if true;
+      allow create: if isValidId(roomId) &&
+        isValidConnect4Room(incoming()) &&
+        incoming().roomId == roomId &&
+        incoming().status == 'waiting';
+      allow update: if isValidId(roomId) &&
+        isValidConnect4Room(incoming()) &&
+        incoming().roomId == existing().roomId &&
+        incoming().roomCode == existing().roomCode &&
+        incoming().player1Id == existing().player1Id &&
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly(['player2Id', 'player2Name', 'status']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['board', 'currentTurn', 'status', 'winner', 'winningIndices', 'lastMoveCol', 'lastMoveRow']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['reaction'])
+        );
+      allow delete: if isValidId(roomId);
+    }
+
+    // Real-time PvP & Solo Blackjack challenges & matches
+    function isValidBlackjackChallenge(data) {
+      return data.keys().hasAll([
+          'id', 'challengerId', 'challengerName', 'challengerLeaderboardDocId',
+          'opponentId', 'opponentName', 'opponentLeaderboardDocId',
+          'participants', 'wager', 'status', 'createdAt', 'expiresAt',
+          'challengerHand', 'opponentHand', 'dealerHand', 'usedCards',
+          'challengerStatus', 'opponentStatus', 'turn', 'payoutApplied', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'challengerId', 'challengerName', 'challengerLeaderboardDocId',
+          'opponentId', 'opponentName', 'opponentLeaderboardDocId',
+          'participants', 'wager', 'status', 'createdAt', 'expiresAt',
+          'acceptedAt', 'finishedAt',
+          'challengerHand', 'opponentHand', 'dealerHand', 'usedCards',
+          'challengerStatus', 'opponentStatus', 'turn',
+          'winnerId', 'winnerName', 'winnerLeaderboardDocId', 'loserLeaderboardDocId',
+          'payoutApplied', 'outcomeReason', 'updatedAt',
+          'mode', 'moneyCents', 'challengerAceValues', 'opponentAceValues'
+        ]) &&
+        data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+        isValidChatToken(data.challengerId) &&
+        isValidChatToken(data.opponentId) &&
+        data.challengerId != data.opponentId &&
+        data.challengerName is string && data.challengerName.size() >= 1 && data.challengerName.size() <= 40 && hasNoIsoOrMarkup(data.challengerName) &&
+        data.opponentName is string && data.opponentName.size() >= 1 && data.opponentName.size() <= 40 && hasNoIsoOrMarkup(data.opponentName) &&
+        isValidLeaderboardId(data.challengerLeaderboardDocId) &&
+        isValidLeaderboardId(data.opponentLeaderboardDocId) &&
+        (!('mode' in data) || data.mode in ['pvp_points', 'solo_dealer', 'pvp_money']) &&
+        (!('moneyCents' in data) || data.moneyCents == null || (data.moneyCents is int && data.moneyCents >= 1 && data.moneyCents <= 500)) &&
+        (!('challengerAceValues' in data) || (data.challengerAceValues is map && data.challengerAceValues.size() <= 4)) &&
+        (!('opponentAceValues' in data) || (data.opponentAceValues is map && data.opponentAceValues.size() <= 4)) &&
+        (
+          (
+            data.get('mode', 'pvp_points') == 'solo_dealer' &&
+            data.opponentId == 'HOUSE_DEALER' &&
+            data.opponentLeaderboardDocId == 'HOUSE_DEALER' &&
+            data.participants is list && data.participants.size() == 1 &&
+            data.challengerId in data.participants &&
+            data.wager is int && data.wager >= 1 && data.wager <= 5000000
+          ) ||
+          (
+            data.get('mode', 'pvp_points') == 'pvp_money' &&
+            data.participants is list && data.participants.size() == 2 &&
+            data.challengerId in data.participants &&
+            data.opponentId in data.participants &&
+            data.wager == 0 &&
+            ('moneyCents' in data) && data.moneyCents is int && data.moneyCents >= 1 && data.moneyCents <= 500
+          ) ||
+          (
+            data.get('mode', 'pvp_points') == 'pvp_points' &&
+            data.participants is list && data.participants.size() == 2 &&
+            data.challengerId in data.participants &&
+            data.opponentId in data.participants &&
+            data.wager is int && data.wager >= 1 && data.wager <= 5000000
+          )
+        ) &&
+        data.status in ['pending', 'playing', 'finished', 'declined', 'expired', 'cancelled'] &&
+        data.createdAt is number && data.createdAt > 0 &&
+        data.expiresAt is number && data.expiresAt == data.createdAt + 180000 &&
+        (!('acceptedAt' in data) || data.acceptedAt == null || data.acceptedAt is number) &&
+        (!('finishedAt' in data) || data.finishedAt == null || data.finishedAt is number) &&
+        data.challengerHand is list && data.challengerHand.size() <= 12 &&
+        data.opponentHand is list && data.opponentHand.size() <= 12 &&
+        data.dealerHand is list && data.dealerHand.size() <= 12 &&
+        data.usedCards is list && data.usedCards.size() <= 52 &&
+        data.challengerStatus in ['playing', 'stood', 'busted', 'blackjack'] &&
+        data.opponentStatus in ['playing', 'stood', 'busted', 'blackjack'] &&
+        data.turn in ['challenger', 'opponent', 'dealer', 'finished'] &&
+        (!('winnerId' in data) || data.winnerId == null || (data.winnerId is string && data.winnerId.size() <= 128)) &&
+        (!('winnerName' in data) || data.winnerName == null || (data.winnerName is string && data.winnerName.size() <= 40)) &&
+        (!('winnerLeaderboardDocId' in data) || data.winnerLeaderboardDocId == null || isValidLeaderboardId(data.winnerLeaderboardDocId)) &&
+        (!('loserLeaderboardDocId' in data) || data.loserLeaderboardDocId == null || isValidLeaderboardId(data.loserLeaderboardDocId)) &&
+        data.payoutApplied is bool &&
+        (!('outcomeReason' in data) || (data.outcomeReason is string && data.outcomeReason.size() <= 240)) &&
+        data.updatedAt is number && data.updatedAt > 0;
+    }
+
+    match /pastry_blackjack_challenges/{challengeId} {
+      allow get: if isValidId(challengeId);
+      allow list: if true;
+      allow create: if isValidId(challengeId) &&
+        isValidBlackjackChallenge(incoming()) &&
+        incoming().id == challengeId &&
+        incoming().payoutApplied == false &&
+        incoming().winnerId == null &&
+        (
+          (incoming().status == 'pending' && incoming().usedCards.size() == 0) ||
+          (
+            incoming().get('mode', 'pvp_points') == 'solo_dealer' &&
+            incoming().status == 'playing' &&
+            incoming().usedCards.size() == 3 &&
+            incoming().challengerHand.size() == 2 &&
+            incoming().dealerHand.size() == 1
+          )
+        );
+      allow update: if isValidId(challengeId) &&
+        isValidBlackjackChallenge(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().challengerId == existing().challengerId &&
+        incoming().opponentId == existing().opponentId &&
+        incoming().challengerLeaderboardDocId == existing().challengerLeaderboardDocId &&
+        incoming().opponentLeaderboardDocId == existing().opponentLeaderboardDocId &&
+        incoming().participants == existing().participants &&
+        incoming().wager == existing().wager &&
+        incoming().get('mode', 'pvp_points') == existing().get('mode', 'pvp_points') &&
+        incoming().get('moneyCents', null) == existing().get('moneyCents', null) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().expiresAt == existing().expiresAt &&
+        (
+          (
+            existing().status == 'pending' &&
+            existing().payoutApplied == false &&
+            incoming().status in ['declined', 'expired', 'cancelled', 'playing', 'finished']
+          ) ||
+          (
+            existing().status == 'playing' &&
+            existing().payoutApplied == false &&
+            incoming().status in ['playing', 'finished'] &&
+            incoming().usedCards.size() >= existing().usedCards.size()
+          )
+        );
+      allow delete: if false;
+    }
+
+    // Admin-configured simulated Hall of Fame players (natural score 41,000–91,000 pts, max 10 streaks)
+    function isValidSimulatedPlayer(data) {
+      return data.keys().hasAll([
+          'id', 'name', 'emoji', 'score', 'combo', 'date',
+          'hasBlackjackChips', 'chipsUntil', 'nextChipToggleAt',
+          'lastDailyUpdateAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'name', 'emoji', 'photo', 'score', 'combo', 'date',
+          'hasBlackjackChips', 'hasPastrySlashCroissants', 'hasOrnamentBobbleBadge', 'hasCrumpitRushBadge', 'activeBadge',
+          'chipsUntil', 'nextChipToggleAt',
+          'lastDailyUpdateAt', 'createdAt', 'updatedAt', 'weeklyResetWeekKey',
+          'weeklyTargetFloor', 'weeklyTargetCap', 'isWeekly55kLeader', 'nextStreakShuffleAt',
+          'isGamePass'
+        ]) &&
+        isValidId(data.id) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 40 && hasNoIsoOrMarkup(data.name) &&
+        data.emoji is string && data.emoji.size() <= 32 && hasNoIsoOrMarkup(data.emoji) &&
+        (!('photo' in data) || isValidAvatarPhoto(data.photo)) &&
+        data.score is int && data.score >= 0 && data.score <= 5000000 &&
+        data.combo is int && data.combo >= 0 && data.combo <= 10 &&
+        data.date is string && data.date.size() >= 1 && data.date.size() <= 20 && hasNoIsoOrMarkup(data.date) &&
+        data.hasBlackjackChips is bool &&
+        (!('hasPastrySlashCroissants' in data) || data.hasPastrySlashCroissants is bool) &&
+        (!('hasOrnamentBobbleBadge' in data) || data.hasOrnamentBobbleBadge is bool) &&
+        (!('hasCrumpitRushBadge' in data) || data.hasCrumpitRushBadge is bool) &&
+        (!('activeBadge' in data) || data.activeBadge == null || data.activeBadge in ['croissants', 'chips', 'ornaments', 'crumpit_rush']) &&
+        ((('hasBlackjackChips' in data && data.hasBlackjackChips == true) ? 1 : 0) +
+         (('hasPastrySlashCroissants' in data && data.hasPastrySlashCroissants == true) ? 1 : 0) +
+         (('hasOrnamentBobbleBadge' in data && data.hasOrnamentBobbleBadge == true) ? 1 : 0) +
+         (('hasCrumpitRushBadge' in data && data.hasCrumpitRushBadge == true) ? 1 : 0)) <= 1 &&
+        data.chipsUntil is number && data.chipsUntil >= 0 &&
+        data.nextChipToggleAt is number && data.nextChipToggleAt >= 0 &&
+        data.lastDailyUpdateAt is number && data.lastDailyUpdateAt >= 0 &&
+        data.createdAt is number && data.createdAt > 0 &&
+        data.updatedAt is number && data.updatedAt > 0 &&
+        (!('weeklyResetWeekKey' in data) || (data.weeklyResetWeekKey is string && data.weeklyResetWeekKey.size() <= 40 && data.weeklyResetWeekKey.matches('^sunday_[0-9]{4}_[0-9]{2}_[0-9]{2}(_m[0-9]+)?$'))) &&
+        (!('weeklyTargetFloor' in data) || (data.weeklyTargetFloor is int && data.weeklyTargetFloor >= 41000 && data.weeklyTargetFloor <= 91000)) &&
+        (!('weeklyTargetCap' in data) || (data.weeklyTargetCap is int && data.weeklyTargetCap >= 41000 && data.weeklyTargetCap <= 91000)) &&
+        (!('isWeekly55kLeader' in data) || data.isWeekly55kLeader is bool) &&
+        (!('nextStreakShuffleAt' in data) || (data.nextStreakShuffleAt is number && data.nextStreakShuffleAt >= 0)) &&
+        (!('isGamePass' in data) || data.isGamePass is bool);
+    }
+
+    match /pastry_simulated_players/{simId} {
+      allow get: if isValidId(simId);
+      allow list: if true;
+      allow create: if isValidId(simId) &&
+        isValidSimulatedPlayer(incoming()) &&
+        incoming().id == simId;
+      allow update: if isValidId(simId) &&
+        isValidSimulatedPlayer(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(simId);
+    }
+
+    // Weekly per-(simulated player, real player) Blackjack challenge & rematch state
+    function isValidSimChallengeState(data) {
+      return data.keys().hasAll([
+          'id', 'weekKey', 'simId', 'simTokenId', 'targetTokenId',
+          'firstInitiator', 'firstOutcome', 'rematchUsed', 'doneForWeek', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'weekKey', 'simId', 'simTokenId', 'targetTokenId',
+          'firstInitiator', 'firstOutcome', 'rematchUsed', 'doneForWeek',
+          'activeChallengeId', 'lastChallengeAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.weekKey is string && data.weekKey.size() <= 40 && data.weekKey.matches('^sunday_[0-9]{4}_[0-9]{2}_[0-9]{2}(_m[0-9]+)?$') &&
+        isValidId(data.simId) &&
+        isValidChatToken(data.simTokenId) &&
+        isValidChatToken(data.targetTokenId) &&
+        data.firstInitiator in ['sim', 'real'] &&
+        data.firstOutcome in ['pending', 'sim_won', 'sim_lost', 'draw', 'declined', 'expired', 'cancelled'] &&
+        data.rematchUsed is bool &&
+        data.doneForWeek is bool &&
+        (!('activeChallengeId' in data) || data.activeChallengeId == null || isValidId(data.activeChallengeId)) &&
+        (!('lastChallengeAt' in data) || (data.lastChallengeAt is number && data.lastChallengeAt >= 0)) &&
+        data.updatedAt is number && data.updatedAt > 0;
+    }
+
+    match /pastry_sim_challenge_states/{stateId} {
+      allow get: if isValidId(stateId);
+      allow list: if true;
+      allow create: if isValidId(stateId) &&
+        isValidSimChallengeState(incoming()) &&
+        incoming().id == stateId;
+      allow update: if isValidId(stateId) &&
+        isValidSimChallengeState(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().weekKey == existing().weekKey &&
+        incoming().simId == existing().simId &&
+        incoming().simTokenId == existing().simTokenId &&
+        incoming().targetTokenId == existing().targetTokenId &&
+        incoming().firstInitiator == existing().firstInitiator;
+      allow delete: if isValidId(stateId);
+    }
+
+    // Automatic runtime & game error telemetry logs for Master Admin diagnostics
+    function isValidErrorLog(data) {
+      return data.keys().hasAll(['id', 'message', 'source', 'timestamp', 'readByAdmin']) &&
+        data.keys().hasOnly([
+          'id', 'message', 'details', 'source', 'screen',
+          'playerName', 'playerToken', 'deviceLabel', 'deviceId',
+          'userAgent', 'timestamp', 'localTimeLabel', 'readByAdmin'
+        ]) &&
+        isValidId(data.id) &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 500 &&
+        (!('details' in data) || (data.details is string && data.details.size() <= 2500)) &&
+        data.source in ['window', 'unhandledrejection', 'react', 'iframe', 'firestore', 'blackjack'] &&
+        (!('screen' in data) || (data.screen is string && data.screen.size() <= 80)) &&
+        (!('playerName' in data) || (data.playerName is string && data.playerName.size() <= 40)) &&
+        (!('playerToken' in data) || (data.playerToken is string && data.playerToken.size() <= 64)) &&
+        (!('deviceLabel' in data) || (data.deviceLabel is string && data.deviceLabel.size() <= 120)) &&
+        (!('deviceId' in data) || (data.deviceId is string && data.deviceId.size() <= 64)) &&
+        (!('userAgent' in data) || (data.userAgent is string && data.userAgent.size() <= 400)) &&
+        data.timestamp is number && data.timestamp > 0 &&
+        (!('localTimeLabel' in data) || (data.localTimeLabel is string && data.localTimeLabel.size() <= 64)) &&
+        data.readByAdmin is bool;
+    }
+
+    match /pastry_error_logs/{errorId} {
+      allow get: if isValidId(errorId);
+      allow list: if true;
+      allow create: if isValidId(errorId) &&
+        isValidErrorLog(incoming()) &&
+        incoming().id == errorId;
+      allow update: if isValidId(errorId) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['readByAdmin']) &&
+        incoming().readByAdmin is bool;
+      allow delete: if isValidId(errorId);
+    }
+  }
+}
