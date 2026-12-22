@@ -1071,5 +1071,32 @@ service cloud.firestore {
         incoming().readByAdmin is bool;
       allow delete: if isValidId(errorId);
     }
+
+    // Daily pastry-count race: the first staff count copied each day wears the crown
+    function isValidDailyChampion(data, dateKey) {
+      return data.keys().hasAll(['dateKey', 'name', 'location', 'totalCount', 'claimedAt', 'password']) &&
+        data.keys().hasOnly(['dateKey', 'name', 'location', 'totalCount', 'claimedAt', 'password']) &&
+        dateKey is string && dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        data.dateKey == dateKey &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 40 && hasNoIsoOrMarkup(data.name) &&
+        data.location is string && data.location.size() <= 80 && hasNoIsoOrMarkup(data.location) &&
+        data.totalCount is number && data.totalCount >= 0 && data.totalCount <= 50000 &&
+        data.claimedAt is number && data.claimedAt > 0 &&
+        data.password is string && data.password.size() >= 3 && data.password.size() <= 64;
+    }
+
+    match /pastry_daily_champion/{dateKey} {
+      function staffClaim() {
+        let cp = get(/databases/$(database)/documents/claimed_passwords/$(incoming().password));
+        return (!('isGamePass' in cp.data) || cp.data.isGamePass != true) &&
+          (!('passType' in cp.data) || cp.data.passType != 'game_pass') &&
+          (!('personName' in cp.data) || cp.data.personName == '' || cp.data.personName.lower() == incoming().name.lower());
+      }
+
+      allow get: if dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+      allow list: if true;
+      allow create: if isValidDailyChampion(incoming(), dateKey) && staffClaim();
+      allow update, delete: if false;
+    }
   }
 }
