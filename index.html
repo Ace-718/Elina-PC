@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <meta name="theme-color" content="#f59e0b" />
-    <meta name="elina-build" content="20261223-0020" />
+    <meta name="elina-build" content="20261223-0045" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -421,10 +421,10 @@ const __ElinaDailyChampionBanner=()=>{
     }catch(e){}
     return ()=>{ if(unsub) try{unsub();}catch(e){} };
   },[dateKey]);
-  return (champ?$.jsxs('div',{'data-elina-part':'daily-champion-banner',className:'relative overflow-hidden rounded-2xl border border-amber-400/70 px-4 py-3 text-center shadow-lg shadow-amber-950/40',style:{background:'linear-gradient(120deg, rgba(120,53,15,0.92), rgba(66,32,6,0.95) 45%, rgba(120,53,15,0.92))'},children:[
-      $.jsx('div',{className:'text-[10px] font-black uppercase tracking-[0.22em] text-amber-300',children:'Daily Pastry Count Champion'}),
-      $.jsx('div',{className:'mt-1 text-xl font-black text-white leading-tight break-words',children:'🏆 '+champ.name+' 🏆'}),
-      $.jsx('div',{className:'mt-0.5 text-[11px] font-semibold text-amber-200',children:'First count copied today'+(champ.location?' • '+champ.location:'')})
+  return (champ?$.jsxs('div',{'data-elina-part':'daily-champion-banner',className:'relative overflow-hidden rounded-2xl border border-amber-400/70 px-3 py-1.5 text-center shadow-lg shadow-amber-950/40',style:{background:'linear-gradient(120deg, rgba(120,53,15,0.92), rgba(66,32,6,0.95) 45%, rgba(120,53,15,0.92))'},children:[
+      $.jsx('div',{className:'text-[9px] font-black uppercase tracking-[0.16em] text-amber-300 leading-tight',children:'Daily Pastry Count Champion'}),
+      $.jsx('div',{className:'mt-0.5 text-[14px] font-black text-white leading-tight break-words',children:'🏆 '+champ.name+' 🏆'}),
+      $.jsx('div',{className:'mt-0.5 text-[9px] font-semibold text-amber-200 leading-tight',children:'First count copied today'+(champ.location?' • '+champ.location:'')})
     ]}):$.jsxs('div',{'data-elina-part':'daily-champion-banner',className:'rounded-2xl border border-dashed border-amber-500/35 bg-stone-900/70 px-4 py-2.5 text-center',children:[
       $.jsx('div',{className:'text-[11px] font-bold text-amber-200',children:'🏆 No winner yet today'}),
       $.jsx('div',{className:'mt-0.5 text-[10px] font-semibold text-stone-400',children:'First staff to tap Generate & Copy takes the crown! 🏆'})
