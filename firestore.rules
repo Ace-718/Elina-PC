@@ -409,7 +409,7 @@ service cloud.firestore {
             !('adminEditedAt' in incoming()) &&
             !('adminEditorDeviceId' in incoming()) &&
             (!('isAdminAdjustment' in incoming()) || incoming().isAdminAdjustment == false) &&
-            (!('scoreSource' in incoming()) || incoming().scoreSource in ['pastry_jewels', 'pastry_slash'] || (incoming().scoreSource == 'blackjack' && isBlackjackPayoutCreate(scoreId))) &&
+            (!('scoreSource' in incoming()) || incoming().scoreSource in ['pastry_jewels', 'pastry_slash', 'ornament_bobble', 'crumpit_rush', 'daily_gift'] || (incoming().scoreSource == 'blackjack' && isBlackjackPayoutCreate(scoreId))) &&
             (!('isCheater' in incoming()) || (incoming().isCheater == true && incoming().score == 0))
           ) ||
           (
