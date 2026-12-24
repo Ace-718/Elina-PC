@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <meta name="theme-color" content="#f59e0b" />
-    <meta name="elina-build" content="20261223-0245" />
+    <meta name="elina-build" content="20261223-0415" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -211,23 +211,38 @@ async function __elinaDailyChampionIdentity(){
     return {eligible:false,password:'',name:''};
   }
 }
+function __elinaDailyChampionInWindow(now){
+  const d=now instanceof Date?now:new Date();
+  const mins=d.getHours()*60+d.getMinutes();
+  return mins>=630&&mins<=870;
+}
 async function __elinaDailyChampionClaim(location,totalCount){
   try{
-    let __shift=`morning`;
-    try{ __shift=localStorage.getItem(`elina_pastry_shift_v1`)||`morning`; }catch{}
-    if(__shift!==`morning`) return false;
+    if(!__elinaDailyChampionInWindow()) return false;
+    const count=Math.max(0,Math.min(50000,Math.round(Number(totalCount)||0)));
+    if(count<1) return false;
     const who=await __elinaDailyChampionIdentity();
     if(!who.eligible||!who.password) return false;
     const dateKey=getLocalDateKey();
+    const ref=W(Y,'pastry_daily_champion',dateKey);
     const payload={
       dateKey:dateKey,
       name:String(who.name||'Staff').slice(0,40)||'Staff',
       location:(String(location||'Sterling').trim()||'Sterling').slice(0,80),
-      totalCount:Math.max(0,Math.min(50000,Math.round(Number(totalCount)||0))),
+      totalCount:count,
       claimedAt:Date.now(),
       password:who.password
     };
-    await J(W(Y,'pastry_daily_champion',dateKey),payload);
+    // Atomic first-winner check: two phones tapping at the same moment both
+    // enter the transaction. Firestore serializes it, so the second one sees
+    // `snap.exists()` and backs off instead of overwriting the winner.
+    const won=await Ay(Y,async tx=>{
+      const snap=await tx.get(ref);
+      if(snap&&snap.exists()) return false;
+      tx.set(ref,payload);
+      return true;
+    });
+    if(!won) return false;
     try{
       localStorage.setItem('elina_daily_champion_local_'+dateKey,JSON.stringify({name:payload.name,location:payload.location,totalCount:payload.totalCount}));
     }catch{}
