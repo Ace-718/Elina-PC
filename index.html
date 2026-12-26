@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <meta name="theme-color" content="#f59e0b" />
-    <meta name="elina-build" content="20261226-2322" />
+    <meta name="elina-build" content="20261226-2337" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -49,22 +49,10 @@
             history.replaceState(null, '', u0.pathname + u0.search + u0.hash);
           }
         } catch (e) {}
-        var pill = null;
         var pendingVersion = '';
         var lastReloadAt = 0;
         var checking = false;
-        function ensurePill() {
-          if (pill) return pill;
-          pill = document.createElement('button');
-          pill.id = 'elina-update-pill';
-          pill.type = 'button';
-          pill.setAttribute('data-elina-part', 'update-pill');
-          pill.textContent = '✨ New version ready — tap to refresh';
-          pill.style.cssText = 'position:fixed;top:calc(env(safe-area-inset-top,0px) + 10px);left:50%;transform:translateX(-50%);z-index:2147483000;background:linear-gradient(120deg,#fbbf24,#d97706);color:#1c1917;border:0;border-radius:999px;padding:10px 16px;font:800 13px/1 system-ui,-apple-system,Segoe UI,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.5);cursor:pointer;white-space:nowrap;max-width:92vw;overflow:hidden;text-overflow:ellipsis;';
-          pill.addEventListener('click', function () { forceReload(); });
-          document.body.appendChild(pill);
-          return pill;
-        }
+        try { lastReloadAt = Number(sessionStorage.getItem('elina_update_last_reload') || '0') || 0; } catch (e) {}
         function isSafeToAutoReload() {
           try {
             if (document.visibilityState !== 'visible') return false;
@@ -72,8 +60,7 @@
             if (document.querySelector('[data-elina-part="daily-champion-celebration"]')) return false;
             var dialogs = document.querySelectorAll('.fixed.inset-0');
             for (var i = 0; i < dialogs.length; i++) {
-              var el = dialogs[i];
-              var z = parseInt(getComputedStyle(el).zIndex || '0', 10);
+              var z = parseInt(getComputedStyle(dialogs[i]).zIndex || '0', 10);
               if (z >= 50) return false;
             }
             return true;
@@ -88,15 +75,11 @@
             location.replace(u.toString());
           } catch (e) { location.reload(); }
         }
-        function showPending(v) {
-          pendingVersion = v;
-          var el = ensurePill();
-          el.style.display = 'block';
-          if (isSafeToAutoReload() && Date.now() - lastReloadAt > 300000) {
-            setTimeout(function () {
-              if (pendingVersion && isSafeToAutoReload() && Date.now() - lastReloadAt > 300000) forceReload();
-            }, 1400);
-          }
+        function maybeReload() {
+          if (!pendingVersion) return;
+          if (Date.now() - lastReloadAt < 300000) return;
+          if (!isSafeToAutoReload()) return;
+          forceReload();
         }
         function check() {
           if (checking) return;
@@ -105,21 +88,17 @@
             .then(function (r) { return r.ok ? r.json() : null; })
             .then(function (d) {
               var v = d && String(d.v || '').trim();
-              if (v && v !== build) showPending(v);
-              else if (pill) pill.style.display = 'none';
+              pendingVersion = v && v !== build ? v : '';
+              maybeReload();
             })
             .catch(function () {})
             .then(function () { checking = false; });
         }
         window.__elinaCheckForUpdate = check;
-        window.__elinaForceUpdateReload = forceReload;
-        try { var lr = Number(sessionStorage.getItem('elina_update_last_reload') || '0'); if (lr) lastReloadAt = lr; } catch (e) {}
         setInterval(check, 60000);
-        setInterval(function () {
-          if (pendingVersion && isSafeToAutoReload() && Date.now() - lastReloadAt > 300000) forceReload();
-        }, 5000);
+        setInterval(maybeReload, 5000);
         document.addEventListener('visibilitychange', function () {
-          if (document.visibilityState === 'visible') check();
+          if (document.visibilityState === 'visible') { check(); maybeReload(); }
         });
         window.addEventListener('focus', check);
         setTimeout(check, 12000);
