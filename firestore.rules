@@ -99,6 +99,32 @@ service cloud.firestore {
         ));
     }
 
+    function isExistingTrustedId(id) {
+      return existing().trusted_admin_devices[0].device_id == id ||
+        (existing().trusted_admin_devices.size() > 1 && existing().trusted_admin_devices[1].device_id == id) ||
+        (existing().trusted_admin_devices.size() > 2 && existing().trusted_admin_devices[2].device_id == id);
+    }
+
+    function isSlotManagementUpdate() {
+      // A device that unlocked Master Admin (it knows the master password) may manage the
+      // trusted-slot list (reset / lock into a free slot / rename / remove) without being
+      // in a slot itself. The master password fields can never change here, and once all
+      // 3 slots are full no new device can be added: the list may only shrink or stay.
+      return isValidAdminEditorId(incoming().get('updatedByDeviceId', '')) &&
+        incoming().get('masterPinHash', '') == existing().get('masterPinHash', '') &&
+        incoming().get('masterPinSalt', '') == existing().get('masterPinSalt', '') &&
+        incoming().get('masterPin', '') == existing().get('masterPin', '') &&
+        (
+          existing().trusted_admin_devices.size() < 3 ||
+          (
+            incoming().get('trusted_admin_devices', []).size() <= existing().trusted_admin_devices.size() &&
+            (incoming().get('trusted_admin_devices', []).size() < 1 || isExistingTrustedId(incoming().trusted_admin_devices[0].device_id)) &&
+            (incoming().get('trusted_admin_devices', []).size() < 2 || isExistingTrustedId(incoming().trusted_admin_devices[1].device_id)) &&
+            (incoming().get('trusted_admin_devices', []).size() < 3 || isExistingTrustedId(incoming().trusted_admin_devices[2].device_id))
+          )
+        );
+    }
+
     match /system/{docId} {
       allow get: if docId in ['auth_config', 'master_security'];
       allow list: if false;
@@ -113,13 +139,7 @@ service cloud.firestore {
             !(existing().trusted_admin_devices is list) ||
             existing().trusted_admin_devices.size() == 0 ||
             isTrustedAdminDevice(incoming().get('updatedByDeviceId', '')) ||
-            (
-              existing().trusted_admin_devices.size() < 3 &&
-              incoming().get('trusted_admin_devices', []).size() <= 3 &&
-              incoming().get('masterPinHash', '') == existing().get('masterPinHash', '') &&
-              incoming().get('masterPinSalt', '') == existing().get('masterPinSalt', '') &&
-              incoming().get('untrustedAdminSessionVersion', 1) == existing().get('untrustedAdminSessionVersion', 1)
-            )
+            isSlotManagementUpdate()
           )
         );
       allow delete: if false;
