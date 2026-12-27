@@ -53,6 +53,21 @@ service cloud.firestore {
         devId.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    // Admin leaderboard edits must come from one of the locked trusted devices.
+    function isTrustedLeaderboardEditor(devId) {
+      let secPath = /databases/$(database)/documents/system/master_security;
+      return isValidAdminEditorId(devId) &&
+        exists(secPath) &&
+        ('trusted_admin_devices' in get(secPath).data) &&
+        get(secPath).data.trusted_admin_devices is list &&
+        get(secPath).data.trusted_admin_devices.size() > 0 &&
+        (
+          get(secPath).data.trusted_admin_devices[0].device_id == devId ||
+          (get(secPath).data.trusted_admin_devices.size() > 1 && get(secPath).data.trusted_admin_devices[1].device_id == devId) ||
+          (get(secPath).data.trusted_admin_devices.size() > 2 && get(secPath).data.trusted_admin_devices[2].device_id == devId)
+        );
+    }
+
     // Connection health-check document
     match /test/{docId} {
       allow get: if docId == 'connection';
@@ -346,7 +361,7 @@ service cloud.firestore {
     }
 
     function isTrustedAdminLeaderboardEdit() {
-      return isValidAdminEditorId(incoming().get('adminEditorDeviceId', '')) &&
+      return isTrustedLeaderboardEditor(incoming().get('adminEditorDeviceId', '')) &&
         incoming().diff(existing()).addedKeys().hasOnly([
           'name', 'score', 'combo', 'cleared', 'date', 'badgeEmoji', 'badgePhoto',
           'deviceToken', 'password', 'updatedAt',
@@ -419,7 +434,7 @@ service cloud.firestore {
             incoming().name.size() >= 1 &&
             incoming().name.size() <= 40 &&
             hasNoIsoOrMarkup(incoming().name) &&
-            (isValidAdminEditorId(incoming().get('adminEditorDeviceId', '')) || isBlackjackPayoutCreate(scoreId))
+            (isTrustedLeaderboardEditor(incoming().get('adminEditorDeviceId', '')) || isBlackjackPayoutCreate(scoreId))
           ) ||
           isSimulatedLeaderboardWrite(scoreId) ||
           (
@@ -434,17 +449,14 @@ service cloud.firestore {
           ) ||
           (
             scoreId != 'Ace' &&
-            isValidAdminEditorId(incoming().get('adminEditorDeviceId', ''))
+            isTrustedLeaderboardEditor(incoming().get('adminEditorDeviceId', ''))
           )
         );
       allow update: if isValidLeaderboardId(scoreId) &&
         isValidPastryScore(incoming()) &&
         hasOnlyAllowedPastryScoreKeys(incoming()) &&
         (
-          isAtomicWeeklyResetWrite() ||
-          isBlackjackPayoutUpdate(scoreId) ||
-          isCheaterFlagUpdate() ||
-          isSimulatedLeaderboardWrite(scoreId) ||
+          (scoreId != 'Ace' && (isPlayerSelfLeaderboardUpdate() || isTrustedAdminLeaderboardEdit())) ||
           (
             scoreId == 'Ace' &&
             incoming().name is string &&
@@ -453,13 +465,10 @@ service cloud.firestore {
             hasNoIsoOrMarkup(incoming().name) &&
             isTrustedAdminLeaderboardEdit()
           ) ||
-          (
-            scoreId != 'Ace' &&
-            (
-              isTrustedAdminLeaderboardEdit() ||
-              isPlayerSelfLeaderboardUpdate()
-            )
-          )
+          isSimulatedLeaderboardWrite(scoreId) ||
+          isCheaterFlagUpdate() ||
+          isAtomicWeeklyResetWrite() ||
+          isBlackjackPayoutUpdate(scoreId)
         );
       allow delete: if isValidLeaderboardId(scoreId) &&
         scoreId != 'Ace' &&
