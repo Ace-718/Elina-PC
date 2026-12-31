@@ -31,7 +31,7 @@ service cloud.firestore {
 
     function isValidAvatarPhoto(val) {
       return val is string &&
-        val.size() <= 32768 &&
+        val.size() <= 262144 &&
         (val == '' || val.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$'));
     }
 
